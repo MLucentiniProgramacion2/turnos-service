@@ -30,7 +30,7 @@ las decisiones del servicio de catálogo (`DP-xx`), que acá se citan como "DP-x
 | Usuario final (app KMP) | Principal | CU-01, CU-02, CU-03, CU-04, CU-06, CU-08, CU-09, CU-10 |
 | Administrador (`ROLE_ADMIN`) | Principal | CU-12 |
 | Kafka de la cátedra (topic de acciones `alumnos.turnos.acciones.{groupId}`) | Principal (disparador) | CU-05, CU-07 |
-| Arranque del servicio | Principal (disparador temporal) | CU-11 |
+| Arranque del servicio | Principal (disparador temporal) | CU-11 (es la primera ejecución de la tarea periódica, con demora inicial 0) |
 | Temporizador (cada 60 s, configurable) | Principal (disparador temporal) | CU-11 |
 | Servicio de catálogo (agenda vigente, CU-07 del catálogo) | Secundario | CU-03, CU-04 |
 | API REST de la cátedra | Secundario | CU-03, CU-04, CU-09, CU-10, CU-11 |
@@ -130,6 +130,16 @@ Solo se aceptan transiciones hacia adelante. Las que "se adelantan" son válidas
 `AppointmentConfirmed` antes de guardar `PHONE_SUBMITTED`. Un evento que llega a un estado final, o
 uno distinto de la cancelación que llega a `CONFIRMED`, se registra como procesado sin efecto.
 
+**Nota (issue #10): "cualquier intermedio" no incluye `CREATING_HOLD`.** En la tabla de CU-07 y en
+este diagrama, `CONFIRMED`, `EXPIRED`, `INVALID` y `CANCELLED` (por reconciliación) salen de
+"cualquier intermedio". Desde `CREATING_HOLD` ese caso es inalcanzable: los eventos y la
+reconciliación buscan el proceso por `reservationProcessId`, que en `CREATING_HOLD` todavía no
+existe (CU-07 2.2a), y CU-11 solo lo pasa a `FAILED`. Por eso, en `CREATING_HOLD`, el modelo deja
+sin efecto (`NOT_APPLICABLE`) los hechos que llegan por `reservationProcessId`: pedido de teléfono,
+confirmación, vencimiento, invalidez y cancelación por reconciliación. Así nunca existe un proceso
+cerrado sin los datos del hold, que la tabla exige con un `CHECK`. La matriz completa (estado por
+operación) está en `ReservationProcessMatrix`, en los tests.
+
 ```mermaid
 stateDiagram-v2
     state "En curso (estados intermedios)" as EnCurso {
@@ -178,7 +188,7 @@ stateDiagram-v2
 | DPT-15 | `eventId` recibidos en una tabla con clave única, en la misma transacción que el cambio de estado; también los procesados sin efecto. Offset después de persistir. El último `eventId` enviado se guarda en el proceso. | CU-05, CU-06, CU-07 |
 | DPT-16 | Se adopta DP-06 del catálogo: token técnico de servicio de 5 min (configurable) con `ROLE_SERVICE`, `aud=catalogo-service` **y** `iss=turnos-service`; `X-User-Login` solo para trazabilidad. | CU-02, CU-03, CU-04 |
 | DPT-17 | Pedido repetido del mismo turno devuelve el proceso existente; un solo proceso intermedio por usuario (`409` para otro turno), garantizado por un índice único parcial sobre los estados intermedios. | CU-04 |
-| DPT-18 | Los casos fijan HTTP, código de la cátedra y significado; los `code` propios se definen en el contrato REST con KMP. Los errores de configuración de la cuenta técnica no se reenvían. | Todos |
+| DPT-18 | Los casos fijan HTTP, código de la cátedra y significado; los `code` propios están en el contrato REST con KMP ([`api-rest.md`](../api-rest.md)). Los errores de configuración de la cuenta técnica no se reenvían. | Todos |
 | DPT-19 | Un recurso de otro usuario responde `404`, igual que uno inexistente. | CU-06, CU-08, CU-10 |
 | DPT-20 | `login` de 3 a 50 caracteres en el registro y en `/api/admin/users`. | CU-01 |
 | DPT-21 | El dueño de procesos y reservas es el `id` interno del usuario, no el login. | CU-01, CU-02, CU-04, CU-06, CU-08 a CU-12 |
@@ -186,13 +196,14 @@ stateDiagram-v2
 | DPT-23 | "Mis reservas": procesos locales más el estado de la cátedra (todas las páginas), sin reintentos; si la cátedra falla, datos locales marcados como "no actualizado". CU-12 solo local. | CU-09, CU-10, CU-12 |
 | DPT-24 | CU-11 solo toma `CREATING_HOLD` y `HOLD_CREATED` con más de 1 min sin cambios (configurable). | CU-11 |
 
-## Decisiones todavía pendientes que afectan a estos casos
+## Dónde se resolvió cada decisión que estuvo pendiente
 
-- Contrato REST de turnos para KMP: rutas, DTOs y nombres de los `code` propios (DPT-18).
-- Contrato concreto con el catálogo para su CU-07: rutas, DTOs y códigos de error.
-- Motor de base y herramienta de migraciones: resuelto en el
-  [ADR 0001 (PostgreSQL)](../adr/0001-postgresql.md) y el
-  [ADR 0002 (Liquibase)](../adr/0002-liquibase.md). El índice único parcial de DPT-17 es uno de
-  los motivos de PostgreSQL.
-- Clave de firma del JWT compartida con el catálogo y obtención del `id` del usuario a partir del
-  JWT (DPT-21): resuelto en el [ADR 0003 (emisión del JWT y usuarios)](../adr/0003-emision-jwt-y-usuarios.md).
+Ninguna decisión de estos casos queda pendiente. Las que lo estuvieron se resolvieron en:
+
+- el contrato REST con la app (DPT-18): [`docs/api-rest.md`](../api-rest.md), completo para CU-03 a CU-12;
+- el contrato con el catálogo para su CU-07: issue #35 del catálogo y su ADR 0007, resumido en los contratos
+  entre servicios del repo DOCUMENTACION;
+- el motor de base y las migraciones: [ADR 0001](../adr/0001-postgresql.md) y [ADR 0002](../adr/0002-liquibase.md);
+- la clave de firma del JWT y el `id` del usuario en el token (DPT-21): [ADR 0003](../adr/0003-emision-jwt-y-usuarios.md).
+
+Cómo se combinan los casos para la idempotencia y la recuperación: [`docs/reservas.md`](../reservas.md).
