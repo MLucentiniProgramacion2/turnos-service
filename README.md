@@ -118,7 +118,7 @@ de error, está en [`docs/api-rest.md`](docs/api-rest.md).
 
 | Endpoint | Caso de uso | Respuesta |
 | --- | --- | --- |
-| `GET /api/professionals/{id}/availability?from=&to=` | CU-03 | turnos libres por día (hasta 7 días, hasta hoy + 60) |
+| `GET /api/professionals/{id}/availability?from=&to=` | CU-03 | estado y turnos libres de cada día (hasta 7 días, hasta hoy + 60) |
 | `POST /api/reservation-processes` | CU-04 | `202` con el proceso; `200` si el mismo turno ya estaba en curso |
 | `POST /api/reservation-processes/{id}/phone` | CU-06 | `202` con el proceso en `PHONE_SUBMITTED` |
 | `GET /api/reservation-processes/{id}` | CU-08 | `200` con el proceso propio (la app lo consulta cada 2 s) |

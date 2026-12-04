@@ -6,7 +6,7 @@ Cada sección se completa con el issue que implementa su caso de uso.
 
 | Endpoint | Caso de uso | Estado |
 | --- | --- | --- |
-| `GET /api/professionals/{professionalId}/availability` | [CU-03](use-cases/CU-03-consultar-turnos-disponibles.md) | implementado (#12) |
+| `GET /api/professionals/{professionalId}/availability` | [CU-03](use-cases/CU-03-consultar-turnos-disponibles.md) | implementado (#12); estado de cada día (#19) |
 | `POST /api/reservation-processes` | [CU-04](use-cases/CU-04-iniciar-reserva.md) | implementado (#12) |
 | `POST /api/reservation-processes/{id}/phone` | [CU-06](use-cases/CU-06-informar-telefono.md) | implementado (#12) |
 | `GET /api/reservation-processes/{id}` | [CU-08](use-cases/CU-08-consultar-estado-de-un-proceso.md) | implementado (#14) |
@@ -48,7 +48,7 @@ distinto y el motivo no se le muestra al usuario. Queda como ERROR en el log.
 ## CU-03: turnos disponibles
 
 ```http
-GET /api/professionals/{professionalId}/availability?from=2026-12-14&to=2026-12-15
+GET /api/professionals/{professionalId}/availability?from=2026-12-14&to=2026-12-17
 Authorization: Bearer <JWT de usuario>
 ```
 
@@ -61,7 +61,7 @@ Authorization: Bearer <JWT de usuario>
 "Hoy" se calcula en la zona de atención (`America/Argentina/Mendoza` por defecto). Para un solo día,
 `from = to`.
 
-`200 OK`:
+`200 OK` (consulta del lunes 14 a las 10:00, para el lunes 14 al jueves 17):
 
 ```json
 {
@@ -72,28 +72,45 @@ Authorization: Bearer <JWT de usuario>
     "category": { "id": 1, "name": "Clinica medica", "enabled": true }
   },
   "from": "2026-12-14",
-  "to": "2026-12-15",
+  "to": "2026-12-17",
   "timeZone": "America/Argentina/Mendoza",
   "days": [
-    { "date": "2026-12-14", "slots": [] },
+    { "date": "2026-12-14", "status": "DAY_OVER", "slots": [] },
     {
       "date": "2026-12-15",
+      "status": "AVAILABLE",
       "slots": [
         { "startTime": "09:00:00", "endTime": "09:30:00" },
         { "startTime": "10:30:00", "endTime": "11:00:00" }
       ]
-    }
+    },
+    { "date": "2026-12-16", "status": "FULLY_BOOKED", "slots": [] },
+    { "date": "2026-12-17", "status": "NO_SCHEDULE", "slots": [] }
   ]
 }
 ```
 
-- `days` trae **todos** los días del rango, en orden, también los que no tienen turnos (`slots: []`):
-  porque el profesional no atiende ese día, porque está todo ocupado o porque los turnos de hoy ya
-  empezaron.
-- `slots` va ordenado por `startTime`. Un turno se identifica por profesional, fecha y `startTime`:
-  es lo que se manda para reservarlo (CU-04).
-- No aparecen los turnos ocupados en la cátedra (confirmados o retenidos por un hold, también uno
-  propio) ni, en el día de hoy, los que ya empezaron.
+- `days` trae **todos** los días del rango, en orden, también los que no tienen turnos. Cada día tiene `date`, `status`
+  y `slots`, en ese orden.
+- **`status` dice por qué el día tiene o no tiene turnos** (DPT-25), para que la app distinga "no atiende" de "está todo
+  ocupado":
+
+  | `status` | Cuándo | `slots` | Qué puede mostrar la app |
+  | --- | --- | --- | --- |
+  | `NO_SCHEDULE` | La agenda vigente no genera ningún turno ese día: no atiende, o sus horarios no generan turnos reservables | `[]` | "No atiende este día" |
+  | `DAY_OVER` | Atiende ese día, pero todos sus turnos ya empezaron. Solo puede pasar hoy | `[]` | "Ya no quedan turnos hoy" |
+  | `FULLY_BOOKED` | Quedan turnos por empezar, pero están todos ocupados en la cátedra (confirmados o retenidos por un hold, también uno propio) | `[]` | "Sin turnos libres" |
+  | `AVAILABLE` | Queda al menos un turno libre | uno o más | Un botón por turno |
+
+  Se evalúa en ese orden y gana el primero que se cumple: un día terminado es `DAY_OVER` aunque la cátedra informe
+  ocupados sus turnos. **`slots` no cambia:** son solo los turnos que se pueden reservar; los ocupados y los ya iniciados
+  no aparecen nunca. `status` es `AVAILABLE` si y solo si `slots` no está vacío.
+- **La app tiene que tolerar un `status` que no conoce** (por ejemplo, con un valor por defecto que muestre el texto
+  neutro "Sin turnos disponibles"): si se suma un estado, no tiene que romperse la pantalla.
+- Si no queda ningún turno por empezar en todo el rango, turnos no le pregunta a la cátedra: los días quedan
+  `NO_SCHEDULE` o `DAY_OVER`, y la respuesta sale aunque la cátedra esté caída.
+- `slots` va ordenado por `startTime`. Un turno se identifica por profesional, fecha y `startTime`: es lo que se manda
+  para reservarlo (CU-04). En el día de hoy, un turno que empieza justo ahora ya empezó.
 - `category.enabled` se informa como en el catálogo: una categoría deshabilitada no cambia los turnos.
 - Es una foto del momento: la cátedra vuelve a validar al reservar.
 

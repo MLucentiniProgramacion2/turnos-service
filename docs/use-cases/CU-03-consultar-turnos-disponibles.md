@@ -40,8 +40,11 @@ sus turnos para una fecha o una semana.
    JWT técnico de la cátedra.
 7. Turnos descarta los slots que figuran en las ocupaciones, tanto `CONFIRMED` como `HELD`.
 8. Si el rango incluye hoy, turnos descarta los slots cuyo inicio ya pasó.
-9. Turnos responde con los slots libres agrupados por fecha (fecha, hora de inicio y hora de fin) y
-   los datos del profesional.
+9. Turnos responde con los datos del profesional y todos los días del rango, cada uno con su
+   **estado** (DPT-25) y sus slots libres (hora de inicio y hora de fin). El estado dice por qué el
+   día tiene o no tiene turnos, en este orden: `NO_SCHEDULE` (el paso 5 no generó ningún slot ese
+   día), `DAY_OVER` (generó slots, pero todos ya empezaron), `FULLY_BOOKED` (quedan slots por
+   empezar, pero todos están ocupados) o `AVAILABLE` (queda al menos uno libre).
 
 ## Flujos alternativos
 
@@ -53,8 +56,10 @@ sus turnos para una fecha o una semana.
 - **4a. El profesional no existe en el catálogo:** `404`.
 - **4b. El profesional está deshabilitado:** `400`, indicando que el profesional no está
   habilitado. No se ofrecen turnos.
-- **5a. El profesional no tiene horarios habilitados en el rango:** lista vacía. Es una respuesta
-  válida y no hace falta llamar a la cátedra.
+- **5a. Ningún slot del rango está por empezar:** el profesional no tiene horarios habilitados en
+  el rango, sus horarios no generan slots, o los de hoy ya empezaron. Cada día queda `NO_SCHEDULE`
+  o, si generó slots y ya empezaron todos, `DAY_OVER`, sin slots. Es una respuesta válida y no hace
+  falta llamar a la cátedra.
 - **6a. La cátedra no responde o responde 5xx:** `503`, sin reintentos porque el usuario está
   esperando (DPT-08). La app puede volver a consultar.
 - **6b. La cátedra responde `400 INVALID_DATE_RANGE`:** no debería pasar, porque el paso 2 ya
@@ -62,7 +67,8 @@ sus turnos para una fecha o una semana.
 - **6c. La cátedra responde `401` o `403`** (JWT técnico vencido o cuenta técnica mal
   configurada; Spring Security puede responder sin `code`, contrato §13): se registra en el log y
   se responde `503` genérico, sin exponer el motivo técnico (DPT-18).
-- **7a. Todos los slots están ocupados:** lista vacía. Es una respuesta válida.
+- **7a. Todos los slots que quedan por empezar en un día están ocupados:** ese día queda
+  `FULLY_BOOKED`, sin slots. Es una respuesta válida.
 
 ## Postcondiciones
 
@@ -87,6 +93,11 @@ sus turnos para una fecha o una semana.
   `aud=catalogo-service` e `iss=turnos-service`, y el login del usuario en `X-User-Login` solo para
   trazabilidad. El JWT del usuario no se reenvía.
 - **DPT-18 (errores):** los nombres de los `code` propios se fijan en el contrato REST con KMP.
+- **DPT-25 (estado de cada día):** cada día de la respuesta informa por qué tiene o no tiene turnos
+  (`NO_SCHEDULE`, `DAY_OVER`, `FULLY_BOOKED` o `AVAILABLE`, evaluados en ese orden), para que la
+  app distinga "no atiende" de "está todo ocupado" y de "ya pasaron los turnos de hoy". Pedido del
+  profesor. Los slots siguen siendo solo los libres: el estado dice el motivo, no muestra los
+  ocupados. No cambia cuándo se llama a la cátedra ni los errores.
 
 ## Notas
 
@@ -97,6 +108,16 @@ sus turnos para una fecha o una semana.
   - El paso 8 (descartar los turnos ya iniciados) se hace **antes** del paso 6: el resultado es el
     mismo y, si no queda ningún turno, no se llama a la cátedra (como en 5a). Un turno que empieza
     justo ahora ya empezó.
+- **Implementación (issue #19, DPT-25):**
+  - El estado de cada día lo decide el modelo (`ProfessionalAvailability`), no el controller: el
+    caso de uso le pasa **todos** los slots generados, sin filtrar, y el modelo calcula cuáles ya
+    empezaron, cuáles están libres y el estado. Antes le pasaba solo los libres, y con eso no se
+    podían distinguir los tres motivos de un día vacío.
+  - Dos pasos, como CU-11: `hasUpcomingSlots` dice si hace falta la cátedra; después,
+    `withoutOccupancies` (que falla si quedaba algún slot por empezar) u `of` con las ocupaciones.
+  - Un horario superpuesto no cambia nada (el paso 5 ya deja un slot por inicio) y un horario que
+    no genera slots (duración `<= 0`, `startTime >= endTime`, `startTime` con segundos, o más corto
+    que un slot) cuenta como que no atiende: si es el único del día, `NO_SCHEDULE`.
   - Un `professionalId` que no es positivo responde `404` sin consultar al catálogo.
   - Dos horarios del mismo día que generan la misma hora de inicio dejan un solo turno (la cátedra
     identifica el hold por profesional, fecha e inicio): el del horario que empieza antes y, a

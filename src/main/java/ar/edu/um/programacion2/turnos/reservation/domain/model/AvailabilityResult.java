@@ -12,7 +12,10 @@ import java.util.Optional;
  * caído): por eso son resultados y no excepciones. Ninguno lleva el detalle técnico de la falla: ese va al log.
  */
 public sealed interface AvailabilityResult {
-    /** Flujo principal, y también 5a y 7a: una disponibilidad sin turnos es una respuesta válida. */
+    /**
+     * Flujo principal, y también 5a y 7a: una disponibilidad sin turnos es una respuesta válida, y cada día dice por qué
+     * está vacío (DPT-25).
+     */
     record Available(ProfessionalAvailability availability) implements AvailabilityResult {
         public Available {
             Objects.requireNonNull(availability, "Falta la disponibilidad");
