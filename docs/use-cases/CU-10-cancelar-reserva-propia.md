@@ -72,7 +72,7 @@ Contrato REST en [`api-rest.md`](../api-rest.md#cu-10-cancelar-una-reserva-propi
   conectar (timeout, corte, `5xx`, o un `200` que no dice `CANCELLED` para ese proceso) es
   `503 CANCELLATION_OUTCOME_UNKNOWN` ("puede que se haya cancelado"). Un `200` fuera de contrato es
   resultado desconocido y no respuesta inválida: la cátedra dijo "éxito" (ADR 0004).
-- **6a** responde `409 RESERVATION_NOT_CANCELLABLE` con el `status` local (`CONFIRMED`) y una advertencia en
+- **6a** responde `409 RESERVATION_NOT_CANCELLABLE` con el estado local (`processStatus: CONFIRMED`) y una advertencia en
   el log. **6b:** `RESERVATION_NOT_FOUND`, `RESERVATION_OWNER_MISMATCH` u otro rechazo es `500`; la
   credencial técnica rechazada es `503 CATEDRA_UNAVAILABLE`; una respuesta fuera de contrato, `502`.
 - **El motivo:** se guarda el del usuario (la respuesta de la cátedra no lo devuelve) con el `cancelledAt` de

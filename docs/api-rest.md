@@ -24,7 +24,9 @@ Cada sección se completa con el issue que implementa su caso de uso.
   siempre como `HH:mm:ss` en las respuestas; JSON en camelCase.
 - **Errores:** `application/problem+json`, con el formato de JHipster (`type`, `title`, `status`,
   `detail`, `message`, `path`) más un `code` propio. **La app decide por `status` y `code`**, nunca
-  por `detail`, que es un texto fijo para mostrar o registrar.
+  por `detail`, que es un texto fijo para mostrar o registrar. `status` es siempre el código HTTP
+  (un número): las propiedades propias de un error nunca repiten un nombre de `problem+json`, así
+  que el estado de un proceso viaja como `processStatus` (#19).
 - **Lo que un error nunca trae:** el valor que mandó el cliente (salvo en `path`, que es la URI del
   pedido), el `detail` de la cátedra, nombres de clases, ni el motivo técnico de una falla de
   integración (DPT-18).
@@ -239,7 +241,7 @@ estado (CU-08) hasta ver el resultado.
 | 404 | `RESERVATION_PROCESS_NOT_FOUND` | El proceso no existe **o es de otro usuario** (la respuesta es la misma) | nada |
 | 409 | `PHONE_NOT_REQUESTED` | La cátedra todavía no pidió el teléfono | nada |
 | 409 | `PHONE_ALREADY_SUBMITTED` | El teléfono ya se envió: hay que esperar el resultado | nada |
-| 409 | `RESERVATION_PROCESS_CLOSED` | El proceso está confirmado o terminó. Trae `status`, el estado actual | nada |
+| 409 | `RESERVATION_PROCESS_CLOSED` | El proceso está confirmado o terminó. Trae `processStatus`, el estado actual | nada |
 | 409 | `RESERVATION_EXPIRED` | Pasó `expiresAt` | nada (el proceso lo cierra el evento de vencimiento) |
 | 503 | `PHONE_SUBMISSION_UNCONFIRMED` | Kafka no confirmó el envío | el proceso no cambia. **Se puede volver a enviar**; si el primer envío había llegado, la cátedra procesa los dos y gana el primer resultado |
 | 500 | `INTERNAL_ERROR` | El teléfono se publicó pero no se pudo guardar el envío | el proceso avanza cuando llegue el resultado |
@@ -353,7 +355,7 @@ datos del evento.
 | 400 | `VALIDATION_ERROR` | `reason` tiene más de 500 caracteres. No se repite el valor | nada |
 | 400 | (sin `code`) | `{id}` no es un UUID | nada |
 | 404 | `RESERVATION_PROCESS_NOT_FOUND` | El proceso no existe **o es de otro usuario** (también para un administrador) | nada |
-| 409 | `RESERVATION_NOT_CANCELLABLE` | Solo se cancelan reservas confirmadas. Trae `status`, **el estado local** del proceso. Si viene `CONFIRMED`, es que la cátedra dijo que no se puede cancelar: hay una discrepancia, que corrige "Mis reservas" (CU-09) o la reconciliación (CU-11) | nada |
+| 409 | `RESERVATION_NOT_CANCELLABLE` | Solo se cancelan reservas confirmadas. Trae `processStatus`, **el estado local** del proceso. Si viene `CONFIRMED`, es que la cátedra dijo que no se puede cancelar: hay una discrepancia, que corrige "Mis reservas" (CU-09) o la reconciliación (CU-11) | nada |
 | 503 | `CATEDRA_UNAVAILABLE` | No se pudo conectar con la cátedra: **seguro que no se canceló**. Se puede reintentar | sigue `CONFIRMED` |
 | 503 | `CANCELLATION_OUTCOME_UNKNOWN` | La cátedra no respondió después de recibir el pedido: **puede que se haya cancelado**. Conviene revisar "Mis reservas", o reintentar: es seguro, porque cancelar algo ya cancelado devuelve su estado | sigue `CONFIRMED` localmente; si se canceló en la cátedra, converge por el evento o por CU-09 |
 | 502 | `UPSTREAM_INVALID_RESPONSE` | La cátedra respondió fuera de su contrato | sigue `CONFIRMED` |
