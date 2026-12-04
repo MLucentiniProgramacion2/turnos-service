@@ -155,7 +155,7 @@ se mandan.
 | `rejection` | en `PHONE_REJECTED` (y después) | El último rechazo del teléfono: `reason` y `message` de la cátedra |
 | `confirmation` | en `CONFIRMED` (y `CANCELLED`, si se conoce) | `confirmedAt`: cuándo la confirmó la cátedra |
 | `cancellation` | en `CANCELLED` | `reason` (puede faltar) y `cancelledAt` |
-| `closing` | en `EXPIRED`, `INVALID` y `FAILED` | `reason`: un código (de la cátedra o propio), no un texto para mostrar. Ver la tabla de abajo |
+| `closing` | en `EXPIRED`, `INVALID` y `FAILED` | `reason`: un código (de la cátedra o propio), no un texto para mostrar. Ver la tabla de abajo. `message` (opcional): ver abajo |
 
 Los valores de `closing.reason`:
 
@@ -170,6 +170,12 @@ Los valores de `closing.reason`:
 | `EXPIRED` | `NOT_FOUND_AFTER_EXPIRY` | CU-11 | Pasó `expiresAt` + 1 minuto y la cátedra no tiene la reserva |
 | `EXPIRED` | `FAILED_IN_CATEDRA` | CU-11 | Pasó `expiresAt` + 1 minuto y la cátedra la tiene `FAILED` (venció sin teléfono) |
 | `EXPIRED` | `PHONE_PENDING_TIMEOUT` | CU-11 | Pasó `expiresAt` + 10 minutos y la cátedra la sigue teniendo esperando el teléfono |
+
+`closing.message` es **opcional y hoy no viene nunca**. Está en el formato por si una fuente futura trae un texto
+informativo sobre el cierre, pero ninguna lo trae: los eventos de cierre de la cátedra (`AppointmentProcessExpired` y
+`AppointmentProcessInvalid`, contrato §15.8 y §15.9) traen solo `reason`, y el `detail` de un error REST de la cátedra
+no se guarda nunca (DPT-18). Como los bloques sin valor no se mandan, `closing` llega solo con `reason`. **La app decide
+por `closing.reason`, nunca por `closing.message`**: si algún día viniera, sería solo para mostrar.
 
 **No se exponen** `holdId`, `reservationProcessId` ni `reservationId` de la cátedra, los `eventId`, el
 teléfono ni los nombres del paciente: la app no los necesita para ninguna operación.
