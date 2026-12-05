@@ -52,7 +52,8 @@ El usuario completa el formulario de teléfono, que la app muestra cuando el pro
   `WAITING_FOR_PHONE_REQUEST`): `409`, indicando que todavía no se pidió el teléfono.
 - **3b. El proceso está en `PHONE_SUBMITTED`:** `409`, indicando que el teléfono ya se envió y que
   hay que esperar el resultado.
-- **3c. El proceso está en `CONFIRMED` o en un estado final:** `409` con el estado actual.
+- **3c. El proceso está en `CONFIRMED` o en un estado final:** `409` con el estado actual (en
+  `processStatus`: `status` es el código HTTP de `problem+json`).
 - **3d. Pasó `expiresAt`:** `409`, indicando que venció el tiempo. El proceso no se modifica acá:
   lo cierra el evento `AppointmentProcessExpired` (CU-07) o la reconciliación (CU-11). Conservarlo
   localmente no extiende el hold (contrato §9).

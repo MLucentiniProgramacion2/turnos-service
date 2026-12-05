@@ -34,15 +34,19 @@ import org.springframework.stereotype.Component;
 
 /**
  * CU-03: turnos libres = turnos de la agenda vigente del catálogo, menos los que ya empezaron, menos las ocupaciones de la
- * cátedra. No guarda nada y no abre ninguna transacción: no toca la base.
+ * cátedra, con el estado de cada día (DPT-25). No guarda nada y no abre ninguna transacción: no toca la base.
+ * <p>
+ * El caso de uso orquesta; <strong>el modelo decide</strong>: le pasa a {@link ProfessionalAvailability} todos los turnos
+ * generados, sin filtrar, y el modelo calcula los ya iniciados, los libres y el estado de cada día. Si le pasara solo los
+ * libres, un día vacío no diría si el profesional no atiende, si ya pasaron los turnos o si está todo ocupado.
  * <p>
  * El orden importa, porque cada paso evita los siguientes:
  * <ol>
  * <li>El rango (DPT-10), contra el "hoy" de la zona de atención. Si no sirve, no se llama a nadie (2b).</li>
  * <li>El catálogo. Si falla, el profesional no existe o está deshabilitado, no se llama a la cátedra (3a, 4a, 4b).</li>
- * <li>Los turnos de la agenda, sin los que ya empezaron. Si no queda ninguno (5a), tampoco se llama a la cátedra: no hay
- * nada que descontar. El caso de uso lista los ya iniciados después de las ocupaciones; se descartan antes porque el
- * resultado es el mismo y ahorra una llamada.</li>
+ * <li>Los turnos de la agenda. Si no queda ninguno por empezar (5a), tampoco se llama a la cátedra: no hay nada que
+ * descontar, y cada día queda {@code NO_SCHEDULE} o {@code DAY_OVER}. El caso de uso lista los ya iniciados después de las
+ * ocupaciones; se miran antes porque el resultado es el mismo y ahorra una llamada.</li>
  * <li>Las ocupaciones de la cátedra, en una sola llamada para todo el rango, y sin reintentos: el usuario está esperando
  * (DPT-08).</li>
  * </ol>
@@ -86,13 +90,11 @@ public class GetAvailabilityUseCaseImpl implements GetAvailabilityUseCase {
             return new AvailabilityResult.ProfessionalDisabled();
         }
 
-        List<AppointmentSlot> upcoming = SlotGenerator.generate(agenda, from, to)
-            .stream()
-            .map(ScheduledSlot::slot)
-            .filter(slot -> !slot.hasStartedAt(now))
-            .toList();
-        if (upcoming.isEmpty()) {
-            return available(agenda, from, to, upcoming);
+        List<AppointmentSlot> scheduled = SlotGenerator.generate(agenda, from, to).stream().map(ScheduledSlot::slot).toList();
+        if (!ProfessionalAvailability.hasUpcomingSlots(scheduled, now)) {
+            return new AvailabilityResult.Available(
+                ProfessionalAvailability.withoutOccupancies(agenda.professional(), from, to, policy.zone(), scheduled, now)
+            );
         }
 
         OccupancyReport occupancies;
@@ -101,11 +103,9 @@ public class GetAvailabilityUseCaseImpl implements GetAvailabilityUseCase {
         } catch (CatedraException e) {
             return catedraFailure(e);
         }
-        return available(agenda, from, to, upcoming.stream().filter(slot -> !occupancies.isOccupied(slot)).toList());
-    }
-
-    private AvailabilityResult available(ProfessionalAgenda agenda, LocalDate from, LocalDate to, List<AppointmentSlot> freeSlots) {
-        return new AvailabilityResult.Available(ProfessionalAvailability.of(agenda.professional(), from, to, policy.zone(), freeSlots));
+        return new AvailabilityResult.Available(
+            ProfessionalAvailability.of(agenda.professional(), from, to, policy.zone(), scheduled, now, occupancies)
+        );
     }
 
     private static AvailabilityResult catalogFailure(CatalogException failure) {

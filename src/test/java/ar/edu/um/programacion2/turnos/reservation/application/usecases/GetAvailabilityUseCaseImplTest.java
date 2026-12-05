@@ -7,12 +7,14 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.um.programacion2.turnos.reservation.domain.model.AppointmentSlot;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.AvailabilityPolicy;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.AvailabilityResult;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.DailyAvailability;
+import ar.edu.um.programacion2.turnos.reservation.domain.model.DayStatus;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.Occupancy;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.OccupancyReport;
 import ar.edu.um.programacion2.turnos.reservation.domain.model.OccupancyStatus;
@@ -49,7 +51,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InOrder;
 
 /**
- * CU-03 con los puertos simulados y un reloj fijo: un test por flujo, con su número. "Ahora" es el lunes 14/12/2026 a las
+ * CU-03 con los puertos simulados y un reloj fijo: un test por flujo, con su número, y el estado de cada día (DPT-25). "Ahora" es el lunes 14/12/2026 a las
  * 09:30 de Mendoza (12:30 UTC).
  */
 class GetAvailabilityUseCaseImplTest {
@@ -75,6 +77,7 @@ class GetAvailabilityUseCaseImplTest {
         assertThat(disponibilidad.professional().id()).isEqualTo(PROFESIONAL);
         assertThat(disponibilidad.zone()).isEqualTo(MENDOZA);
         assertThat(disponibilidad.days()).extracting(DailyAvailability::date).containsExactly(HOY, MARTES);
+        assertThat(disponibilidad.days()).extracting(DailyAvailability::status).containsExactly(DayStatus.NO_SCHEDULE, DayStatus.AVAILABLE);
         assertThat(disponibilidad.days().get(0).slots()).isEmpty();
         assertThat(inicios(disponibilidad.days().get(1))).containsExactly("09:00", "10:00", "10:30");
         assertThat(disponibilidad.days().get(1).slots().getFirst()).isEqualTo(
@@ -180,12 +183,29 @@ class GetAvailabilityUseCaseImplTest {
     }
 
     @Test
-    void cu03_5a_sinHorariosEnLosDiasDelRangoLaRespuestaEsVaciaYNoSeLlamaALaCatedra() {
+    void cu03_5a_sinHorariosEnLosDiasDelRangoCadaDiaEsNoScheduleYNoSeLlamaALaCatedra() {
         hayAgenda(horario(DayOfWeek.FRIDAY, "09:00", "11:00", 30));
+        laCatedraRespondeVacioSiLaLlaman();
 
         ProfessionalAvailability disponibilidad = disponible(casoDeUso.getAvailability(PROFESIONAL, HOY, MARTES, LOGIN));
 
-        assertThat(disponibilidad.days()).hasSize(2).allSatisfy(dia -> assertThat(dia.slots()).isEmpty());
+        assertThat(disponibilidad.days()).hasSize(2).allSatisfy(dia -> {
+            assertThat(dia.status()).isEqualTo(DayStatus.NO_SCHEDULE);
+            assertThat(dia.slots()).isEmpty();
+        });
+        verifyNoInteractions(catedra);
+    }
+
+    @Test
+    void cu03_5a_sinTurnosPorEmpezarNoSeLlamaALaCatedraYLosDiasQuedanDayOverONoSchedule() {
+        // Hoy (lunes) atiende de 08:00 a 09:30 y son las 09:30: el de 09:00 ya empezó. El martes no atiende. La agenda
+        // genera turnos, pero ninguno se puede ofrecer, así que las ocupaciones no cambiarían nada.
+        hayAgenda(horario(HOY.getDayOfWeek(), "08:00", "09:30", 30));
+        laCatedraRespondeVacioSiLaLlaman();
+
+        ProfessionalAvailability disponibilidad = disponible(casoDeUso.getAvailability(PROFESIONAL, HOY, MARTES, LOGIN));
+
+        assertThat(disponibilidad.days()).extracting(DailyAvailability::status).containsExactly(DayStatus.DAY_OVER, DayStatus.NO_SCHEDULE);
         verifyNoInteractions(catedra);
     }
 
@@ -249,7 +269,7 @@ class GetAvailabilityUseCaseImplTest {
     }
 
     @Test
-    void cu03_7a_conTodosLosTurnosOcupadosLaRespuestaEsVacia() {
+    void cu03_7a_conTodosLosTurnosOcupadosElDiaEsFullyBookedSinTurnos() {
         hayAgenda(horario(MARTES.getDayOfWeek(), "09:00", "10:00", 30));
         hayOcupaciones(
             MARTES,
@@ -260,7 +280,47 @@ class GetAvailabilityUseCaseImplTest {
 
         ProfessionalAvailability disponibilidad = disponible(casoDeUso.getAvailability(PROFESIONAL, MARTES, MARTES, LOGIN));
 
-        assertThat(disponibilidad.days()).singleElement().satisfies(dia -> assertThat(dia.slots()).isEmpty());
+        assertThat(disponibilidad.days()).singleElement().satisfies(dia -> {
+            assertThat(dia.status()).isEqualTo(DayStatus.FULLY_BOOKED);
+            assertThat(dia.slots()).isEmpty();
+        });
+    }
+
+    @Test
+    void cu03_7a_unaSemanaConLosCuatroEstadosConUnaSolaLlamadaALaCatedra() {
+        // Lunes (hoy, 09:30): ya pasaron. Martes: uno ocupado y el resto libre. Miércoles: todo ocupado. Jueves a domingo:
+        // no atiende.
+        LocalDate miercoles = HOY.plusDays(2);
+        LocalDate domingo = HOY.plusDays(6);
+        hayAgenda(
+            horario(HOY.getDayOfWeek(), "08:30", "10:00", 30),
+            horario(MARTES.getDayOfWeek(), "09:00", "10:00", 30),
+            horario(miercoles.getDayOfWeek(), "09:00", "10:00", 30)
+        );
+        hayOcupaciones(
+            HOY,
+            domingo,
+            new Occupancy(MARTES, LocalTime.parse("09:00"), OccupancyStatus.CONFIRMED, null),
+            new Occupancy(miercoles, LocalTime.parse("09:00"), OccupancyStatus.CONFIRMED, null),
+            new Occupancy(miercoles, LocalTime.parse("09:30"), OccupancyStatus.HELD, Instant.parse("2026-12-14T12:40:00Z"))
+        );
+
+        ProfessionalAvailability disponibilidad = disponible(casoDeUso.getAvailability(PROFESIONAL, HOY, domingo, LOGIN));
+
+        assertThat(disponibilidad.days())
+            .extracting(DailyAvailability::status)
+            .containsExactly(
+                DayStatus.DAY_OVER,
+                DayStatus.AVAILABLE,
+                DayStatus.FULLY_BOOKED,
+                DayStatus.NO_SCHEDULE,
+                DayStatus.NO_SCHEDULE,
+                DayStatus.NO_SCHEDULE,
+                DayStatus.NO_SCHEDULE
+            );
+        assertThat(inicios(disponibilidad.days().get(1))).containsExactly("09:30");
+        verify(catedra).fetchOccupancies(PROFESIONAL, HOY, domingo);
+        verifyNoMoreInteractions(catedra);
     }
 
     @Test
@@ -273,15 +333,20 @@ class GetAvailabilityUseCaseImplTest {
 
         assertThat(inicios(disponibilidad.days().get(0))).containsExactly("10:00");
         assertThat(inicios(disponibilidad.days().get(1))).containsExactly("09:00", "09:30");
+        assertThat(disponibilidad.days()).extracting(DailyAvailability::status).containsOnly(DayStatus.AVAILABLE);
     }
 
     @Test
-    void cu03_8_siTodosLosTurnosDelRangoYaEmpezaronNoSeLlamaALaCatedra() {
+    void cu03_8_siTodosLosTurnosDelRangoYaEmpezaronElDiaEsDayOverYNoSeLlamaALaCatedra() {
         hayAgenda(horario(HOY.getDayOfWeek(), "08:00", "09:30", 30));
+        laCatedraRespondeVacioSiLaLlaman();
 
         ProfessionalAvailability disponibilidad = disponible(casoDeUso.getAvailability(PROFESIONAL, HOY, HOY, LOGIN));
 
-        assertThat(disponibilidad.days()).singleElement().satisfies(dia -> assertThat(dia.slots()).isEmpty());
+        assertThat(disponibilidad.days()).singleElement().satisfies(dia -> {
+            assertThat(dia.status()).isEqualTo(DayStatus.DAY_OVER);
+            assertThat(dia.slots()).isEmpty();
+        });
         verifyNoInteractions(catedra);
     }
 
@@ -291,6 +356,17 @@ class GetAvailabilityUseCaseImplTest {
 
     private void hayOcupaciones(LocalDate desde, LocalDate hasta, Occupancy... ocupaciones) {
         when(catedra.fetchOccupancies(PROFESIONAL, desde, hasta)).thenReturn(new OccupancyReport(PROFESIONAL, desde, hasta, List.of(ocupaciones)));
+    }
+
+    /**
+     * Para los tests de "no se llama a la cátedra": si se la llamara, la respuesta vacía no cambiaría el resultado, así que
+     * lo único que lo detecta es {@code verifyNoInteractions}. Sin esto, el mock devolvería {@code null} y el test fallaría
+     * por otro motivo.
+     */
+    private void laCatedraRespondeVacioSiLaLlaman() {
+        when(catedra.fetchOccupancies(anyLong(), any(), any())).thenAnswer(pedido ->
+            new OccupancyReport(PROFESIONAL, pedido.getArgument(1), pedido.getArgument(2), List.of())
+        );
     }
 
     private static AgendaProfessional profesional(boolean habilitado) {

@@ -193,10 +193,14 @@ class CancelReservationControllerIT {
     void cu10_4b_unProcesoEnCursoEs409ConElEstadoActual() throws Exception {
         UUID id = guardar(ReservationProcessStatus.PHONE_REQUESTED, ana, 1);
 
-        cancelar(id, ana, null)
+        String cuerpo = cancelar(id, ana, null)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("RESERVATION_NOT_CANCELLABLE"))
-            .andExpect(jsonPath("$.status").value("PHONE_REQUESTED"));
+            .andExpect(jsonPath("$.processStatus").value("PHONE_REQUESTED"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        ProcessStatusConflictBody.assertHasSingleStatusAndProcessStatus(cuerpo, "PHONE_REQUESTED");
         assertThat(CATEDRA.requests()).isEmpty();
     }
 
@@ -219,11 +223,15 @@ class CancelReservationControllerIT {
         UUID id = guardar(ReservationProcessStatus.CONFIRMED, ana, 1);
         CATEDRA.respondProblem(409, "RESERVATION_NOT_CANCELLABLE");
 
-        cancelar(id, ana, null)
+        String cuerpo = cancelar(id, ana, null)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("RESERVATION_NOT_CANCELLABLE"))
-            .andExpect(jsonPath("$.status").value("CONFIRMED"))
-            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("detalle libre"))));
+            .andExpect(jsonPath("$.processStatus").value("CONFIRMED"))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("detalle libre"))))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        ProcessStatusConflictBody.assertHasSingleStatusAndProcessStatus(cuerpo, "CONFIRMED");
         assertThat(columna(id, "status")).isEqualTo("CONFIRMED");
     }
 

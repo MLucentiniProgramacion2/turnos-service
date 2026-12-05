@@ -48,6 +48,13 @@ public final class ReservationErrorResponses {
 
     private static final String CODE = "code";
 
+    /**
+     * El estado del proceso en los {@code 409} que lo informan. No se llama {@code status} porque {@code problem+json}
+     * (RFC 9457) ya usa {@code status} para el código HTTP: con los dos, el JSON tendría una clave repetida, y qué hace un
+     * parser con eso no está definido (medido en el issue #1 de la app y en el #19 de turnos).
+     */
+    static final String PROCESS_STATUS = "processStatus";
+
     private ReservationErrorResponses() {}
 
     /** {@code 400}: el rango o la fecha no cumplen DPT-10. */
@@ -175,10 +182,10 @@ public final class ReservationErrorResponses {
         return problem(HttpStatus.CONFLICT, PHONE_ALREADY_SUBMITTED, "El teléfono ya se envió: hay que esperar el resultado");
     }
 
-    /** {@code 409}: el proceso está confirmado o cerrado. Lleva el {@code status} actual, que la app puede mostrar. */
+    /** {@code 409}: el proceso está confirmado o cerrado. Lleva el estado actual en {@code processStatus}. */
     public static ErrorResponseException processClosed(ReservationProcessStatus status) {
         ErrorResponseException response = problem(HttpStatus.CONFLICT, RESERVATION_PROCESS_CLOSED, "El proceso de reserva ya terminó");
-        response.getBody().setProperty("status", status.name());
+        response.getBody().setProperty(PROCESS_STATUS, status.name());
         return response;
     }
 
@@ -202,12 +209,12 @@ public final class ReservationErrorResponses {
 
     /**
      * {@code 409}: solo se cancela una reserva confirmada (4b), o la cátedra dice que no se puede cancelar (6a). Lleva el
-     * {@code status} <strong>local</strong>: en 6a es {@code CONFIRMED} aunque la cátedra no la tenga así, y la discrepancia
-     * la corrige CU-09 o CU-11.
+     * estado <strong>local</strong> en {@code processStatus}: en 6a es {@code CONFIRMED} aunque la cátedra no la tenga así,
+     * y la discrepancia la corrige CU-09 o CU-11.
      */
     public static ErrorResponseException reservationNotCancellable(ReservationProcessStatus status) {
         ErrorResponseException response = problem(HttpStatus.CONFLICT, RESERVATION_NOT_CANCELLABLE, "Solo se pueden cancelar reservas confirmadas");
-        response.getBody().setProperty("status", status.name());
+        response.getBody().setProperty(PROCESS_STATUS, status.name());
         return response;
     }
 

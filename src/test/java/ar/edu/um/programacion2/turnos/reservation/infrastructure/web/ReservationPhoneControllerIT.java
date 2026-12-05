@@ -189,10 +189,14 @@ class ReservationPhoneControllerIT {
         enviar(guardar(ReservationProcessStatus.PHONE_SUBMITTED, ana, 2), TELEFONO, ana)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("PHONE_ALREADY_SUBMITTED"));
-        enviar(guardar(ReservationProcessStatus.CONFIRMED, ana, 3), TELEFONO, ana)
+        String cerrado = enviar(guardar(ReservationProcessStatus.CONFIRMED, ana, 3), TELEFONO, ana)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("RESERVATION_PROCESS_CLOSED"))
-            .andExpect(jsonPath("$.status").value("CONFIRMED"));
+            .andExpect(jsonPath("$.processStatus").value("CONFIRMED"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        ProcessStatusConflictBody.assertHasSingleStatusAndProcessStatus(cerrado, "CONFIRMED");
 
         assertThat(KafkaTestBroker.read(TOPIC, publicadosAntes)).hasSize(publicadosAntes);
     }

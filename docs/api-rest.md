@@ -6,7 +6,7 @@ Cada sección se completa con el issue que implementa su caso de uso.
 
 | Endpoint | Caso de uso | Estado |
 | --- | --- | --- |
-| `GET /api/professionals/{professionalId}/availability` | [CU-03](use-cases/CU-03-consultar-turnos-disponibles.md) | implementado (#12) |
+| `GET /api/professionals/{professionalId}/availability` | [CU-03](use-cases/CU-03-consultar-turnos-disponibles.md) | implementado (#12); estado de cada día (#19) |
 | `POST /api/reservation-processes` | [CU-04](use-cases/CU-04-iniciar-reserva.md) | implementado (#12) |
 | `POST /api/reservation-processes/{id}/phone` | [CU-06](use-cases/CU-06-informar-telefono.md) | implementado (#12) |
 | `GET /api/reservation-processes/{id}` | [CU-08](use-cases/CU-08-consultar-estado-de-un-proceso.md) | implementado (#14) |
@@ -24,7 +24,9 @@ Cada sección se completa con el issue que implementa su caso de uso.
   siempre como `HH:mm:ss` en las respuestas; JSON en camelCase.
 - **Errores:** `application/problem+json`, con el formato de JHipster (`type`, `title`, `status`,
   `detail`, `message`, `path`) más un `code` propio. **La app decide por `status` y `code`**, nunca
-  por `detail`, que es un texto fijo para mostrar o registrar.
+  por `detail`, que es un texto fijo para mostrar o registrar. `status` es siempre el código HTTP
+  (un número): las propiedades propias de un error nunca repiten un nombre de `problem+json`, así
+  que el estado de un proceso viaja como `processStatus` (#19).
 - **Lo que un error nunca trae:** el valor que mandó el cliente (salvo en `path`, que es la URI del
   pedido), el `detail` de la cátedra, nombres de clases, ni el motivo técnico de una falla de
   integración (DPT-18).
@@ -48,7 +50,7 @@ distinto y el motivo no se le muestra al usuario. Queda como ERROR en el log.
 ## CU-03: turnos disponibles
 
 ```http
-GET /api/professionals/{professionalId}/availability?from=2026-12-14&to=2026-12-15
+GET /api/professionals/{professionalId}/availability?from=2026-12-14&to=2026-12-17
 Authorization: Bearer <JWT de usuario>
 ```
 
@@ -61,7 +63,7 @@ Authorization: Bearer <JWT de usuario>
 "Hoy" se calcula en la zona de atención (`America/Argentina/Mendoza` por defecto). Para un solo día,
 `from = to`.
 
-`200 OK`:
+`200 OK` (consulta del lunes 14 a las 10:00, para el lunes 14 al jueves 17):
 
 ```json
 {
@@ -72,28 +74,45 @@ Authorization: Bearer <JWT de usuario>
     "category": { "id": 1, "name": "Clinica medica", "enabled": true }
   },
   "from": "2026-12-14",
-  "to": "2026-12-15",
+  "to": "2026-12-17",
   "timeZone": "America/Argentina/Mendoza",
   "days": [
-    { "date": "2026-12-14", "slots": [] },
+    { "date": "2026-12-14", "status": "DAY_OVER", "slots": [] },
     {
       "date": "2026-12-15",
+      "status": "AVAILABLE",
       "slots": [
         { "startTime": "09:00:00", "endTime": "09:30:00" },
         { "startTime": "10:30:00", "endTime": "11:00:00" }
       ]
-    }
+    },
+    { "date": "2026-12-16", "status": "FULLY_BOOKED", "slots": [] },
+    { "date": "2026-12-17", "status": "NO_SCHEDULE", "slots": [] }
   ]
 }
 ```
 
-- `days` trae **todos** los días del rango, en orden, también los que no tienen turnos (`slots: []`):
-  porque el profesional no atiende ese día, porque está todo ocupado o porque los turnos de hoy ya
-  empezaron.
-- `slots` va ordenado por `startTime`. Un turno se identifica por profesional, fecha y `startTime`:
-  es lo que se manda para reservarlo (CU-04).
-- No aparecen los turnos ocupados en la cátedra (confirmados o retenidos por un hold, también uno
-  propio) ni, en el día de hoy, los que ya empezaron.
+- `days` trae **todos** los días del rango, en orden, también los que no tienen turnos. Cada día tiene `date`, `status`
+  y `slots`, en ese orden.
+- **`status` dice por qué el día tiene o no tiene turnos** (DPT-25), para que la app distinga "no atiende" de "está todo
+  ocupado":
+
+  | `status` | Cuándo | `slots` | Qué puede mostrar la app |
+  | --- | --- | --- | --- |
+  | `NO_SCHEDULE` | La agenda vigente no genera ningún turno ese día: no atiende, o sus horarios no generan turnos reservables | `[]` | "No atiende este día" |
+  | `DAY_OVER` | Atiende ese día, pero todos sus turnos ya empezaron. Solo puede pasar hoy | `[]` | "Ya no quedan turnos hoy" |
+  | `FULLY_BOOKED` | Quedan turnos por empezar, pero están todos ocupados en la cátedra (confirmados o retenidos por un hold, también uno propio) | `[]` | "Sin turnos libres" |
+  | `AVAILABLE` | Queda al menos un turno libre | uno o más | Un botón por turno |
+
+  Se evalúa en ese orden y gana el primero que se cumple: un día terminado es `DAY_OVER` aunque la cátedra informe
+  ocupados sus turnos. **`slots` no cambia:** son solo los turnos que se pueden reservar; los ocupados y los ya iniciados
+  no aparecen nunca. `status` es `AVAILABLE` si y solo si `slots` no está vacío.
+- **La app tiene que tolerar un `status` que no conoce** (por ejemplo, con un valor por defecto que muestre el texto
+  neutro "Sin turnos disponibles"): si se suma un estado, no tiene que romperse la pantalla.
+- Si no queda ningún turno por empezar en todo el rango, turnos no le pregunta a la cátedra: los días quedan
+  `NO_SCHEDULE` o `DAY_OVER`, y la respuesta sale aunque la cátedra esté caída.
+- `slots` va ordenado por `startTime`. Un turno se identifica por profesional, fecha y `startTime`: es lo que se manda
+  para reservarlo (CU-04). En el día de hoy, un turno que empieza justo ahora ya empezó.
 - `category.enabled` se informa como en el catálogo: una categoría deshabilitada no cambia los turnos.
 - Es una foto del momento: la cátedra vuelve a validar al reservar.
 
@@ -136,7 +155,7 @@ se mandan.
 | `rejection` | en `PHONE_REJECTED` (y después) | El último rechazo del teléfono: `reason` y `message` de la cátedra |
 | `confirmation` | en `CONFIRMED` (y `CANCELLED`, si se conoce) | `confirmedAt`: cuándo la confirmó la cátedra |
 | `cancellation` | en `CANCELLED` | `reason` (puede faltar) y `cancelledAt` |
-| `closing` | en `EXPIRED`, `INVALID` y `FAILED` | `reason`: un código (de la cátedra o propio), no un texto para mostrar. Ver la tabla de abajo |
+| `closing` | en `EXPIRED`, `INVALID` y `FAILED` | `reason`: un código (de la cátedra o propio), no un texto para mostrar. Ver la tabla de abajo. `message` (opcional): ver abajo |
 
 Los valores de `closing.reason`:
 
@@ -151,6 +170,12 @@ Los valores de `closing.reason`:
 | `EXPIRED` | `NOT_FOUND_AFTER_EXPIRY` | CU-11 | Pasó `expiresAt` + 1 minuto y la cátedra no tiene la reserva |
 | `EXPIRED` | `FAILED_IN_CATEDRA` | CU-11 | Pasó `expiresAt` + 1 minuto y la cátedra la tiene `FAILED` (venció sin teléfono) |
 | `EXPIRED` | `PHONE_PENDING_TIMEOUT` | CU-11 | Pasó `expiresAt` + 10 minutos y la cátedra la sigue teniendo esperando el teléfono |
+
+`closing.message` es **opcional y hoy no viene nunca**. Está en el formato por si una fuente futura trae un texto
+informativo sobre el cierre, pero ninguna lo trae: los eventos de cierre de la cátedra (`AppointmentProcessExpired` y
+`AppointmentProcessInvalid`, contrato §15.8 y §15.9) traen solo `reason`, y el `detail` de un error REST de la cátedra
+no se guarda nunca (DPT-18). Como los bloques sin valor no se mandan, `closing` llega solo con `reason`. **La app decide
+por `closing.reason`, nunca por `closing.message`**: si algún día viniera, sería solo para mostrar.
 
 **No se exponen** `holdId`, `reservationProcessId` ni `reservationId` de la cátedra, los `eventId`, el
 teléfono ni los nombres del paciente: la app no los necesita para ninguna operación.
@@ -222,7 +247,7 @@ estado (CU-08) hasta ver el resultado.
 | 404 | `RESERVATION_PROCESS_NOT_FOUND` | El proceso no existe **o es de otro usuario** (la respuesta es la misma) | nada |
 | 409 | `PHONE_NOT_REQUESTED` | La cátedra todavía no pidió el teléfono | nada |
 | 409 | `PHONE_ALREADY_SUBMITTED` | El teléfono ya se envió: hay que esperar el resultado | nada |
-| 409 | `RESERVATION_PROCESS_CLOSED` | El proceso está confirmado o terminó. Trae `status`, el estado actual | nada |
+| 409 | `RESERVATION_PROCESS_CLOSED` | El proceso está confirmado o terminó. Trae `processStatus`, el estado actual | nada |
 | 409 | `RESERVATION_EXPIRED` | Pasó `expiresAt` | nada (el proceso lo cierra el evento de vencimiento) |
 | 503 | `PHONE_SUBMISSION_UNCONFIRMED` | Kafka no confirmó el envío | el proceso no cambia. **Se puede volver a enviar**; si el primer envío había llegado, la cátedra procesa los dos y gana el primer resultado |
 | 500 | `INTERNAL_ERROR` | El teléfono se publicó pero no se pudo guardar el envío | el proceso avanza cuando llegue el resultado |
@@ -336,7 +361,7 @@ datos del evento.
 | 400 | `VALIDATION_ERROR` | `reason` tiene más de 500 caracteres. No se repite el valor | nada |
 | 400 | (sin `code`) | `{id}` no es un UUID | nada |
 | 404 | `RESERVATION_PROCESS_NOT_FOUND` | El proceso no existe **o es de otro usuario** (también para un administrador) | nada |
-| 409 | `RESERVATION_NOT_CANCELLABLE` | Solo se cancelan reservas confirmadas. Trae `status`, **el estado local** del proceso. Si viene `CONFIRMED`, es que la cátedra dijo que no se puede cancelar: hay una discrepancia, que corrige "Mis reservas" (CU-09) o la reconciliación (CU-11) | nada |
+| 409 | `RESERVATION_NOT_CANCELLABLE` | Solo se cancelan reservas confirmadas. Trae `processStatus`, **el estado local** del proceso. Si viene `CONFIRMED`, es que la cátedra dijo que no se puede cancelar: hay una discrepancia, que corrige "Mis reservas" (CU-09) o la reconciliación (CU-11) | nada |
 | 503 | `CATEDRA_UNAVAILABLE` | No se pudo conectar con la cátedra: **seguro que no se canceló**. Se puede reintentar | sigue `CONFIRMED` |
 | 503 | `CANCELLATION_OUTCOME_UNKNOWN` | La cátedra no respondió después de recibir el pedido: **puede que se haya cancelado**. Conviene revisar "Mis reservas", o reintentar: es seguro, porque cancelar algo ya cancelado devuelve su estado | sigue `CONFIRMED` localmente; si se canceló en la cátedra, converge por el evento o por CU-09 |
 | 502 | `UPSTREAM_INVALID_RESPONSE` | La cátedra respondió fuera de su contrato | sigue `CONFIRMED` |

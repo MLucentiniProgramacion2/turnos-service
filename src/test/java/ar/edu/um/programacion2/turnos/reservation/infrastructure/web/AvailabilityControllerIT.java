@@ -36,7 +36,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * CU-03 de punta a punta: el pedido entra por la cadena de seguridad real con un JWT de usuario, y el catálogo y la cátedra
- * son dos servidores HTTP simulados. El reloj está fijo en el lunes 14/12/2026 a las 09:30 de Mendoza (12:30 UTC).
+ * son dos servidores HTTP simulados. El reloj está fijo en el lunes 14/12/2026 a las 09:30 de Mendoza (12:30 UTC): ningún
+ * test depende de la hora real.
  */
 @AutoConfigureMockMvc
 @IntegrationTest
@@ -111,9 +112,10 @@ class AvailabilityControllerIT {
                         """
                         {"professional":{"id":202,"firstName":"Ana","lastName":"Gomez","category":{"id":1,"name":"Clinica","enabled":true}},
                          "from":"2026-12-14","to":"2026-12-15","timeZone":"America/Argentina/Mendoza",
-                         "days":[{"date":"2026-12-14","slots":[]},
-                                 {"date":"2026-12-15","slots":[{"startTime":"09:00:00","endTime":"09:30:00"},
-                                                                {"startTime":"10:30:00","endTime":"11:00:00"}]}]}
+                         "days":[{"date":"2026-12-14","status":"NO_SCHEDULE","slots":[]},
+                                 {"date":"2026-12-15","status":"AVAILABLE",
+                                  "slots":[{"startTime":"09:00:00","endTime":"09:30:00"},
+                                           {"startTime":"10:30:00","endTime":"11:00:00"}]}]}
                         """,
                         org.springframework.test.json.JsonCompareMode.STRICT
                     )
@@ -282,7 +284,84 @@ class AvailabilityControllerIT {
         consultar("2026-12-14", "2026-12-14")
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.days", hasSize(1)))
+            .andExpect(jsonPath("$.days[0].status").value("NO_SCHEDULE"))
             .andExpect(jsonPath("$.days[0].slots", hasSize(0)));
+
+        assertThat(llamadasALaCatedra()).isZero();
+    }
+
+    @Test
+    void cu03_estadoDelDia_losCuatroEstadosEnElJsonConStatusAntesDeSlots() throws Exception {
+        // Son las 09:30 del lunes. Lunes 08:30-10:00: el último turno empieza justo ahora, así que ya pasaron todos.
+        // Martes: dos ocupados y dos libres. Miércoles: los dos ocupados. Jueves: no atiende.
+        CATALOGO.respondJson(
+            200,
+            """
+            {"catalogVersion":7,
+             "professional":{"id":202,"firstName":"Ana","lastName":"Gomez","enabled":true,"category":{"id":1,"name":"Clinica","enabled":true}},
+             "weeklySchedules":[
+               {"id":1,"dayOfWeek":"MONDAY","startTime":"08:30:00","endTime":"10:00:00","slotDurationMinutes":30},
+               {"id":2,"dayOfWeek":"TUESDAY","startTime":"09:00:00","endTime":"11:00:00","slotDurationMinutes":30},
+               {"id":3,"dayOfWeek":"WEDNESDAY","startTime":"09:00:00","endTime":"10:00:00","slotDurationMinutes":30}]}
+            """
+        );
+        CATEDRA.respondJson(
+            200,
+            """
+            {"professionalId":202,"from":"2026-12-14","to":"2026-12-17","occupancies":[
+              {"date":"2026-12-15","startTime":"09:30:00","status":"CONFIRMED","expiresAt":null},
+              {"date":"2026-12-15","startTime":"10:00:00","status":"HELD","expiresAt":"2026-12-14T12:40:00Z"},
+              {"date":"2026-12-16","startTime":"09:00:00","status":"CONFIRMED","expiresAt":null},
+              {"date":"2026-12-16","startTime":"09:30:00","status":"HELD","expiresAt":"2026-12-14T12:40:00Z"}]}
+            """
+        );
+
+        String cuerpo = consultar("2026-12-14", "2026-12-17")
+            .andExpect(status().isOk())
+            .andExpect(
+                content()
+                    .json(
+                        """
+                        {"days":[{"date":"2026-12-14","status":"DAY_OVER","slots":[]},
+                                 {"date":"2026-12-15","status":"AVAILABLE",
+                                  "slots":[{"startTime":"09:00:00","endTime":"09:30:00"},
+                                           {"startTime":"10:30:00","endTime":"11:00:00"}]},
+                                 {"date":"2026-12-16","status":"FULLY_BOOKED","slots":[]},
+                                 {"date":"2026-12-17","status":"NO_SCHEDULE","slots":[]}]}
+                        """,
+                        org.springframework.test.json.JsonCompareMode.LENIENT
+                    )
+            )
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+        // El orden de las claves no cambia el significado del JSON y jsonPath no lo ve: se mira en el texto. Un cliente
+        // que ya leía date y slots sigue andando; status es un campo más, entre los dos.
+        assertThat(cuerpo)
+            .contains("{\"date\":\"2026-12-14\",\"status\":\"DAY_OVER\",\"slots\":[]}")
+            .contains("{\"date\":\"2026-12-15\",\"status\":\"AVAILABLE\",\"slots\":[{")
+            .contains("{\"date\":\"2026-12-16\",\"status\":\"FULLY_BOOKED\",\"slots\":[]}")
+            .contains("{\"date\":\"2026-12-17\",\"status\":\"NO_SCHEDULE\",\"slots\":[]}");
+        assertThat(llamadasALaCatedra()).isEqualTo(1);
+    }
+
+    @Test
+    void cu03_estadoDelDia_hoyTerminadoEsDayOverSinLlamarALaCatedra() throws Exception {
+        CATALOGO.respondJson(
+            200,
+            """
+            {"catalogVersion":7,
+             "professional":{"id":202,"firstName":"Ana","lastName":"Gomez","enabled":true,"category":{"id":1,"name":"Clinica","enabled":true}},
+             "weeklySchedules":[{"id":1,"dayOfWeek":"MONDAY","startTime":"08:30:00","endTime":"10:00:00","slotDurationMinutes":30}]}
+            """
+        );
+
+        consultar("2026-12-14", "2026-12-15")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.days[0].status").value("DAY_OVER"))
+            .andExpect(jsonPath("$.days[0].slots", hasSize(0)))
+            .andExpect(jsonPath("$.days[1].status").value("NO_SCHEDULE"));
 
         assertThat(llamadasALaCatedra()).isZero();
     }

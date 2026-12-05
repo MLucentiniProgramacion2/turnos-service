@@ -195,6 +195,7 @@ stateDiagram-v2
 | DPT-22 | Listeners Kafka: hasta 3 reintentos con backoff si falla la transacción, luego commit del offset y recuperación por CU-11; mensajes mal formados sin reintento. | CU-05, CU-07, CU-11 |
 | DPT-23 | "Mis reservas": procesos locales más el estado de la cátedra (todas las páginas), sin reintentos; si la cátedra falla, datos locales marcados como "no actualizado". CU-12 solo local. | CU-09, CU-10, CU-12 |
 | DPT-24 | CU-11 solo toma `CREATING_HOLD` y `HOLD_CREATED` con más de 1 min sin cambios (configurable). | CU-11 |
+| DPT-25 | Cada día de la disponibilidad informa su estado (`NO_SCHEDULE`, `DAY_OVER`, `FULLY_BOOKED`, `AVAILABLE`, en ese orden) para que la app distinga "no atiende" de "ocupado"; los slots siguen siendo solo los libres. Pedido del profesor (#19). | CU-03 |
 
 ## Dónde se resolvió cada decisión que estuvo pendiente
 

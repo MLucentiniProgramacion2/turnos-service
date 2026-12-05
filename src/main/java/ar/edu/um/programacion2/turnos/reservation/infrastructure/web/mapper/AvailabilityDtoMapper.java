@@ -27,6 +27,7 @@ public class AvailabilityDtoMapper {
                 .map(day ->
                     new AvailabilityResponse.Day(
                         day.date(),
+                        day.status().name(),
                         day.slots().stream().map(slot -> new AvailabilityResponse.Slot(slot.startTime(), slot.endTime())).toList()
                     )
                 )
