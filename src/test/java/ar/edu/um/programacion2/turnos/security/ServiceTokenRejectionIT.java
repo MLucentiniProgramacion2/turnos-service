@@ -1,6 +1,7 @@
 package ar.edu.um.programacion2.turnos.security;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.um.programacion2.turnos.IntegrationTest;
@@ -36,6 +37,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>
  * Los tokens se firman acá con la clave de test, como los firmaría turnos, y se mandan con MockMvc por la cadena de
  * seguridad real.
+ * <p>
+ * Los {@code 401} y {@code 403} de la cadena de seguridad van <strong>sin cuerpo</strong>: la app decide por el status y
+ * no recibe ningún detalle del rechazo.
  */
 @AutoConfigureMockMvc
 @IntegrationTest
@@ -73,7 +77,10 @@ class ServiceTokenRejectionIT {
     @ParameterizedTest
     @ValueSource(strings = { "/api/account", "/api/admin/users", "/api/authorities", "/management/env", "/v3/api-docs" })
     void unTokenDeServicioDa403EnLosEndpointsDeUsuario(String ruta) throws Exception {
-        mvc.perform(get(ruta).header("Authorization", "Bearer " + token(serviceClaims()))).andExpect(status().isForbidden());
+        mvc
+            .perform(get(ruta).header("Authorization", "Bearer " + token(serviceClaims())))
+            .andExpect(status().isForbidden())
+            .andExpect(content().string(""));
     }
 
     @Test
@@ -83,7 +90,10 @@ class ServiceTokenRejectionIT {
             c.claim(SecurityUtils.AUTHORITIES_CLAIM, "ROLE_SERVICE ROLE_ADMIN");
         });
 
-        mvc.perform(get("/api/admin/users").header("Authorization", "Bearer " + mixto)).andExpect(status().isForbidden());
+        mvc
+            .perform(get("/api/admin/users").header("Authorization", "Bearer " + mixto))
+            .andExpect(status().isForbidden())
+            .andExpect(content().string(""));
     }
 
     /** {@code /management/info} es pública: con un token de servicio responde lo mismo que sin token (decisión del #10). */
@@ -96,7 +106,25 @@ class ServiceTokenRejectionIT {
     void unTokenSinExpDa401AunqueEsteFirmado() throws Exception {
         String sinExp = token(c -> c.subject(LOGIN).issuedAt(Instant.now()).claim(SecurityUtils.AUTHORITIES_CLAIM, "ROLE_USER"));
 
-        mvc.perform(get("/api/account").header("Authorization", "Bearer " + sinExp)).andExpect(status().isUnauthorized());
+        mvc
+            .perform(get("/api/account").header("Authorization", "Bearer " + sinExp))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().string(""));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/account", "/api/reservation-processes", "/api/admin/reservation-processes" })
+    void sinTokenDa401SinCuerpo(String ruta) throws Exception {
+        mvc.perform(get(ruta)).andExpect(status().isUnauthorized()).andExpect(content().string(""));
+    }
+
+    /** Un usuario común en la consulta de administrador (CU-12): {@code 403} sin cuerpo. */
+    @Test
+    void unUsuarioComunDa403SinCuerpoEnLaConsultaDeAdministrador() throws Exception {
+        mvc
+            .perform(get("/api/admin/reservation-processes").header("Authorization", "Bearer " + token(userClaims("ROLE_USER"))))
+            .andExpect(status().isForbidden())
+            .andExpect(content().string(""));
     }
 
     @Test
