@@ -64,10 +64,6 @@ Desktop.ini
 *~
 *.swp
 
-### Instrucciones y configuración local de Claude Code ###
-CLAUDE.local.md
-.claude/settings.local.json
-
 ### Generado por JHipster ###
 # Node (JHipster usa package.json solo para herramientas: prettier)
 /node/

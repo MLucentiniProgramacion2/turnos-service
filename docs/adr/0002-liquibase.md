@@ -16,7 +16,7 @@ Requisitos del enunciado (`PROJECT_STATEMENT-v1.md`):
 - **§3:** cada servicio es propietario exclusivo de sus datos y **administra sus propias
   migraciones**, independientes de las del servicio de catálogo. No se integra por base
   compartida.
-- **§3.1:** el uso de JHipster es opcional y recomendado. El profesor aprobó (10/10) usarlo para
+- **§3.1:** el uso de JHipster es opcional y recomendado. Se decidió (10/10) usarlo para
   la base del servicio (usuarios, login, JWT, seguridad y configuración), con las features de
   negocio escritas a mano en arquitectura hexagonal.
 - **§12:** el modelo de datos de cada servicio tiene que estar documentado y coincidir con la
