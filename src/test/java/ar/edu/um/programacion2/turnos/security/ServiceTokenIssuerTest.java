@@ -25,6 +25,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
  * El token técnico de servicio que emite turnos cumple las reglas con que lo autoriza el catálogo
  * ({@code ServiceTokenAuthorizationManager}, ADR 0007 del catálogo). Las reglas están copiadas acá
  * ({@link #cumpleLasReglasDelCatalogo}): si alguno de los dos lados cambia, este test es el que lo avisa.
+ * <p>
+ * El máximo de 5 minutos de la vida es propio de turnos (ADR 0005, cambio del 2026-12-09): el catálogo acepta hasta 24 horas.
  */
 class ServiceTokenIssuerTest {
 
@@ -34,12 +36,20 @@ class ServiceTokenIssuerTest {
     private final SecretKey clave = claveAleatoria();
     private final NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(clave).macAlgorithm(MacAlgorithm.HS512).build();
 
+    /** Nimbus trunca {@code iat} y {@code exp} a segundos, los dos hacia abajo: la vida queda en 300 s justos. */
     @Test
-    void conLaVidaMaximaDe5MinutosCumpleExactamenteLaReglaDelCatalogo() {
-        Jwt token = decodificar(emisor(Duration.ofMinutes(5)).issue());
+    void conLaVidaMaximaDeTurnosElTokenDuraExactamente5Minutos() {
+        Jwt token = decodificar(emisor(ServiceTokenProperties.MAX_LIFETIME).issue());
 
         assertThat(Duration.between(token.getIssuedAt(), token.getExpiresAt())).isEqualTo(Duration.ofMinutes(5));
         assertThat(token.getIssuedAt()).isEqualTo(Instant.parse("2026-11-11T12:00:00Z"));
+    }
+
+    /** Lo que emite turnos, aun con su vida máxima, entra en el límite del catálogo. */
+    @Test
+    void conLaVidaMaximaDeTurnosEntraEnElLimiteDelCatalogo() {
+        Jwt token = decodificar(emisor(ServiceTokenProperties.MAX_LIFETIME).issue());
+
         assertThat(cumpleLasReglasDelCatalogo(token, AHORA)).isTrue();
     }
 
@@ -55,12 +65,15 @@ class ServiceTokenIssuerTest {
         assertThat(cumpleLasReglasDelCatalogo(token, AHORA)).isTrue();
     }
 
-    /** Si la vida pasara de 5 min (la validación del arranque lo impide), el catálogo lo rechazaría: la regla funciona. */
+    /**
+     * El límite del catálogo, en sus dos bordes: 24 horas justas pasan y un segundo más no. Turnos no puede emitir
+     * ninguno de los dos (no arranca con más de 5 minutos): se arman con el emisor sin la validación del arranque, para
+     * comprobar que la copia de la regla distingue el borde.
+     */
     @Test
-    void conMasDe5MinutosElCatalogoLoRechazaria() {
-        Jwt token = decodificar(emisor(Duration.ofMinutes(5).plusSeconds(1)).issue());
-
-        assertThat(cumpleLasReglasDelCatalogo(token, AHORA)).isFalse();
+    void conMasDe24HorasElCatalogoLoRechazaria() {
+        assertThat(cumpleLasReglasDelCatalogo(decodificar(emisor(Duration.ofHours(24)).issue()), AHORA)).isTrue();
+        assertThat(cumpleLasReglasDelCatalogo(decodificar(emisor(Duration.ofHours(24).plusSeconds(1)).issue()), AHORA)).isFalse();
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -100,7 +113,8 @@ class ServiceTokenIssuerTest {
      * Las reglas de {@code ServiceTokenAuthorizationManager} del catálogo, sobre un token ya validado por el decoder:
      * {@code ROLE_SERVICE} sin roles de usuario, {@code aud} con {@code catalogo-service}, {@code iss} igual a
      * {@code turnos-service} (leído como texto: {@code getIssuer()} falla porque no es una URL), {@code iat} y {@code exp}
-     * presentes, {@code exp − iat} de hasta 5 min e {@code iat} no más de 60 s en el futuro.
+     * presentes, {@code exp − iat} de hasta 24 horas (5 min hasta el #40 del catálogo) e {@code iat} no más de 60 s en
+     * el futuro.
      */
     static boolean cumpleLasReglasDelCatalogo(Jwt jwt, Instant ahora) {
         List<String> roles = List.of(jwt.getClaimAsString(SecurityUtils.AUTHORITIES_CLAIM).split(" "));
@@ -118,7 +132,7 @@ class ServiceTokenIssuerTest {
         if (iat == null || exp == null) {
             return false;
         }
-        return !iat.isAfter(ahora.plusSeconds(60)) && Duration.between(iat, exp).compareTo(Duration.ofMinutes(5)) <= 0;
+        return !iat.isAfter(ahora.plusSeconds(60)) && Duration.between(iat, exp).compareTo(Duration.ofHours(24)) <= 0;
     }
 
     private ServiceTokenIssuer emisor(Duration vida) {

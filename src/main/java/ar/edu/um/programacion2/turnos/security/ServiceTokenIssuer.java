@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  * <li>{@code sub} = {@code iss} = {@value #ISSUER} y {@code aud} = [{@value #AUDIENCE}];</li>
  * <li>{@code auth} = {@code ROLE_SERVICE} y ningún rol de usuario;</li>
- * <li>{@code iat} y {@code exp} siempre, con la vida de {@link ServiceTokenProperties} (como máximo 5 min).</li>
+ * <li>{@code iat} y {@code exp} siempre, con la vida de {@link ServiceTokenProperties} (como máximo 5 min, un máximo propio de
+ * turnos; el catálogo acepta hasta 24 h).</li>
  * </ul>
  * Lo firma el mismo {@code JwtEncoder} que los tokens de usuario (HS512, ADR 0003). Turnos rechaza estos tokens en sus
  * propios endpoints ({@link TokenAuthorizations}).

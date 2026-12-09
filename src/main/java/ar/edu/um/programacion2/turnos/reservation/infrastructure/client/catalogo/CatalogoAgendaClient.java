@@ -117,8 +117,12 @@ public class CatalogoAgendaClient implements ProfessionalAgendaProvider {
 
     private static CatalogException classify(int status, String description, HttpHeaders headers) {
         if (status == 401 || status == 403) {
-            // Error de configuración nuestro (la clave compartida o la vida del token): no se le muestra al usuario (DPT-18).
-            LOG.error("{}: el catálogo rechazó el token de servicio; revisar JWT_BASE64_SECRET y la vida del token", description);
+            // Error de configuración nuestro (la clave compartida o el reloj): no se le muestra al usuario (DPT-18).
+            LOG.error(
+                "{}: el catálogo rechazó el token de servicio; revisar que JWT_BASE64_SECRET sea la misma en los dos servicios " +
+                "y los relojes (un iat más de 60 s en el futuro, o el token vencido)",
+                description
+            );
             return new CatalogAccessDeniedException(description);
         }
         if (status == 408 || status == 429 || status >= 500) {

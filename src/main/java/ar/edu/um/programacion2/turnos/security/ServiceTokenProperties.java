@@ -10,8 +10,8 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Vida del token técnico de servicio que turnos manda al catálogo ({@code security.service-token.*}, DPT-16, ADR 0005).
  * <p>
- * Es configurable, pero <strong>no puede pasar de 5 minutos</strong>: el catálogo rechaza con {@code 403} un token con
- * {@code exp − iat} mayor (ADR 0007 del catálogo), así que una vida mayor haría fallar cada pedido de agenda. Se valida al
+ * Es configurable, pero <strong>no puede pasar de 5 minutos</strong>. Es un máximo propio de turnos: el catálogo acepta
+ * hasta 24 horas (ADR 0007 del catálogo, desde su #40), y con 5 minutos un token copiado sirve menos tiempo. Se valida al
  * arrancar ({@link DurationMax}): con más de 5 minutos, la aplicación no arranca. Tampoco con menos de 30 s (ni con 0 ni
  * negativa): el token tiene que llegar vigente después de hasta 7 s de llamada (DPT-13) y con relojes que no coinciden
  * exactamente.
@@ -20,7 +20,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "security.service-token")
 public class ServiceTokenProperties {
 
-    /** La vida máxima que acepta el catálogo. */
+    /** La vida máxima que emite turnos (propia: el catálogo acepta hasta 24 horas). */
     public static final Duration MAX_LIFETIME = Duration.ofMinutes(5);
 
     @NotNull
