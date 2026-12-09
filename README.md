@@ -190,20 +190,8 @@ con una contraseña aleatoria y **no puede iniciar sesión**. El alta normal es 
 
 ## Seguridad
 
-Lo que hace turnos; el detalle del sistema, con lo medido y las limitaciones, está en
-[`SEGURIDAD.md`](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/SEGURIDAD.md).
-
-- **Contraseñas** con BCrypt, nunca en texto (`RegistroUsuarioIT`).
-- **JWT** HS512 firmado con `JWT_BASE64_SECRET`, la misma clave que valida el catálogo
-  ([ADR 0003](docs/adr/0003-emision-jwt-y-usuarios.md)). Todo token necesita `exp`
-  ([ADR 0005](docs/adr/0005-token-de-servicio.md)).
-- **Token de servicio** hacia el catálogo: distinto del de usuario y de vida corta; turnos lo rechaza en sus
-  propios endpoints con `403` ([ADR 0005](docs/adr/0005-token-de-servicio.md)).
-- **`401` y `403` sin cuerpo:** la app decide por el status (`ServiceTokenRejectionIT`).
-- **CORS:** ningún origen permitido, en ningún perfil. El único cliente es la app Android, que no es un
-  navegador y no usa CORS. Un preflight responde `200` sin ningún header `Access-Control-*`, así que un
-  navegador no deja leer la respuesta (`CorsSinOrigenesIT`, `CorsPorPerfilTest`).
-- **Sin HTTPS:** el tráfico va por HTTP. En el Compose el puerto se publica solo en `127.0.0.1`.
+Salvo el registro y el login, los endpoints de `/api/**` piden el JWT que emite turnos al loguearse.
+Autenticación, autorización, decisiones y limitaciones: [`SEGURIDAD.md`](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/SEGURIDAD.md).
 
 ## Modelo de datos
 
@@ -223,22 +211,6 @@ Estados del proceso (DPT-05, diagrama en [`docs/use-cases/README.md`](docs/use-c
   `PHONE_SUBMITTED` y `PHONE_REJECTED`;
 - **estable:** `CONFIRMED`, que solo sale a `CANCELLED`;
 - **finales:** `CANCELLED`, `EXPIRED`, `INVALID` y `FAILED`.
-
-## Evidencias del enunciado (§11)
-
-Las que corresponden a turnos, con el test que la prueba y la comprobación manual contra la cátedra real
-(los logs están en la carpeta `evidencias` del proyecto, fuera de este repo). Las del sistema completo, con cómo
-reproducirlas a mano, están en [`EVIDENCIAS.md`](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/EVIDENCIAS.md):
-
-| Evidencia (§11) | Test automatizado | Comprobación manual |
-| --- | --- | --- |
-| Una reserva confirmada mediante el flujo REST y Kafka | `ReservationFlowsIT.unaReservaQueTerminaConfirmada`, `ReservationStage3FlowsIT.confirmadaConsultadaListadaYCanceladaConElEventoTardioSinEfecto` | `12-arranque-con-comprobacion.log`, `12-reserva.json`; `14-arranque-2.log` (la de A, cerrada por CU-11) |
-| Una reserva que expira sin completar la información solicitada | `ReservationFlowsIT.unaReservaQueVenceSinInformarElTelefono`, `ReservationStage3FlowsIT.unaReservaQueExpiraLaAppLaVeExpiradaYSePuedeVolverAReservar` y `unPedidoDeTelefonoQueNoLlegaNuncaTerminaExpiradoPorLaReconciliacion` | `12-reserva-que-vence.json`; `14-arranque-2.log` (la de B) |
-| Consulta y cancelación de una reserva propia, sin acceso cruzado entre usuarios comunes | `ReservationStage3FlowsIT.otroUsuarioNoVeNiCancelaElProcesoAunqueLaCatedraDevuelvaLaReserva`, `CancelReservationControllerIT`, `MyReservationsControllerIT`, `ReservationProcessStatusControllerIT` | `14-arranque-1.log` (CU-08, CU-09, `404` cruzados y la cancelación de la 5857) |
-| Procesamiento idempotente de un mensaje duplicado | `ReservationEventListenerIT`, `ReservationStage3FlowsIT.unAppointmentConfirmedDespuesDeExpiredNoLoReabreYUnDuplicadoNoRepiteEfectos` | `14-arranque-3.log` (los eventos tardíos contra la cátedra real); el duplicado no se puede forzar en la cátedra |
-| Separación efectiva de datos entre los dos servicios | `HexagonalArchitectureTest`; la base propia (`docker-compose.yml`) | [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md#3-la-propiedad-qué-es-de-quién) |
-| Rechazo de accesos no autenticados o no autorizados | La matriz de autorización de cada `*ControllerIT` (sin token `401`, token de servicio `403`, usuario en `/api/admin/**` `403`), `ServiceTokenRejectionIT` (también que los `401` y `403` van sin cuerpo) | `10-token-servicio-en-turnos.log` |
-| Pruebas automatizadas de los comportamientos principales | `./mvnw clean verify` (sección siguiente) | — |
 
 ## Tests
 
