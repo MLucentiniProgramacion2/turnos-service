@@ -60,8 +60,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      # 127.0.0.1 por defecto (el emulador de Android entra por 10.0.2.2). Para un teléfono físico, la IP de la
-      # red local en TURNOS_APP_BIND. Nunca 0.0.0.0: también abriría el puerto en la red de ZeroTier.
+      # 127.0.0.1 por defecto, y con eso llega la app: el emulador de Android entra por 10.0.2.2 y un
+      # teléfono físico por USB, con adb reverse y localhost. Nunca 0.0.0.0: también abriría el puerto en
+      # la red de ZeroTier.
       - "${TURNOS_APP_BIND:-127.0.0.1}:8080:8080"
     depends_on:
       turnos-db:

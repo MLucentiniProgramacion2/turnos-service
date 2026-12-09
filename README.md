@@ -13,6 +13,11 @@ cancelar solo sus reservas, y reconcilia los procesos que quedaron pendientes.
 - Tablas y propiedad de los datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md).
 - Contrato REST con la app: [`docs/api-rest.md`](docs/api-rest.md).
 
+La documentación del sistema completo (catálogo, turnos y la app) está en el repositorio DOCUMENTACION:
+[arquitectura](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/ARQUITECTURA.md), [seguridad](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/SEGURIDAD.md),
+[cómo levantar todo](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/EJECUCION.md), [evidencias del §11](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/EVIDENCIAS.md) y
+[contratos entre servicios](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/CONTRATOS_ENTRE_SERVICIOS.md).
+
 La base (usuarios, seguridad, JWT, configuración y Liquibase) se generó con JHipster 9.4 como
 monolito sin cliente web. Las funcionalidades de negocio se escriben a mano con arquitectura
 hexagonal.
@@ -58,11 +63,11 @@ Opcionales, con su valor por defecto:
 | --- | --- | --- |
 | `CATEDRA_CONNECT_TIMEOUT`, `CATEDRA_READ_TIMEOUT` | `2s`, `5s` | Timeouts de la cátedra (DPT-08) |
 | `CATALOGO_CONNECT_TIMEOUT`, `CATALOGO_READ_TIMEOUT` | `2s`, `5s` | Timeouts del catálogo (DPT-13) |
-| `SERVICE_TOKEN_LIFETIME` | `5m` | Vida del token de servicio hacia el catálogo, de `30s` a `5m`; con más, la aplicación no arranca ([ADR 0005](docs/adr/0005-token-de-servicio.md)) |
+| `SERVICE_TOKEN_LIFETIME` | `5m` | Vida del token de servicio hacia el catálogo, de `30s` a `5m`, un máximo propio de turnos (el catálogo acepta hasta 24 h); con más, la aplicación no arranca ([ADR 0005](docs/adr/0005-token-de-servicio.md)) |
 | `RESERVATION_TIME_ZONE` | `America/Argentina/Mendoza` | Zona horaria de atención: "hoy" y "ahora" para ofrecer y reservar turnos (DPT-10). Una zona que no existe impide arrancar |
 | `RESERVATION_BOOKING_HORIZON_DAYS` | `60` | Hasta cuántos días adelante se ofrecen turnos, de 1 a 365 |
 | `RESERVATION_RECONCILIATION_INTERVAL` | `60s` | Cada cuánto corre la reconciliación de procesos pendientes (CU-11), desde que termina la anterior; la primera corre al arrancar. De `10s` a `10m` |
-| `TURNOS_APP_BIND` | `127.0.0.1` | Solo Docker Compose: interfaz del host donde se publica el `8080`. Para un teléfono físico, la IP de la red local; nunca `0.0.0.0` |
+| `TURNOS_APP_BIND` | `127.0.0.1` | Solo Docker Compose: interfaz del host donde se publica el `8080`. Con `127.0.0.1` llega la app: el emulador por `10.0.2.2` y un teléfono físico por USB, con `adb reverse` y `localhost`. Nunca `0.0.0.0`: abriría el puerto también en ZeroTier |
 
 ## Uso
 
@@ -183,6 +188,23 @@ El servicio no envía correos, así que un usuario creado por un admin en `/api/
 con una contraseña aleatoria y **no puede iniciar sesión**. El alta normal es el registro
 (`/api/register`); la gestión de admin sirve para consultar, editar y desactivar usuarios.
 
+## Seguridad
+
+Lo que hace turnos; el detalle del sistema, con lo medido y las limitaciones, está en
+[`SEGURIDAD.md`](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/SEGURIDAD.md).
+
+- **Contraseñas** con BCrypt, nunca en texto (`RegistroUsuarioIT`).
+- **JWT** HS512 firmado con `JWT_BASE64_SECRET`, la misma clave que valida el catálogo
+  ([ADR 0003](docs/adr/0003-emision-jwt-y-usuarios.md)). Todo token necesita `exp`
+  ([ADR 0005](docs/adr/0005-token-de-servicio.md)).
+- **Token de servicio** hacia el catálogo: distinto del de usuario y de vida corta; turnos lo rechaza en sus
+  propios endpoints con `403` ([ADR 0005](docs/adr/0005-token-de-servicio.md)).
+- **`401` y `403` sin cuerpo:** la app decide por el status (`ServiceTokenRejectionIT`).
+- **CORS:** ningún origen permitido, en ningún perfil. El único cliente es la app Android, que no es un
+  navegador y no usa CORS. Un preflight responde `200` sin ningún header `Access-Control-*`, así que un
+  navegador no deja leer la respuesta (`CorsSinOrigenesIT`, `CorsPorPerfilTest`).
+- **Sin HTTPS:** el tráfico va por HTTP. En el Compose el puerto se publica solo en `127.0.0.1`.
+
 ## Modelo de datos
 
 Además de las tablas de JHipster (`jhi_user`, `jhi_authority`, `jhi_user_authority`), las de la feature
@@ -205,7 +227,8 @@ Estados del proceso (DPT-05, diagrama en [`docs/use-cases/README.md`](docs/use-c
 ## Evidencias del enunciado (§11)
 
 Las que corresponden a turnos, con el test que la prueba y la comprobación manual contra la cátedra real
-(los logs están en la carpeta `evidencias` del proyecto, fuera de este repo):
+(los logs están en la carpeta `evidencias` del proyecto, fuera de este repo). Las del sistema completo, con cómo
+reproducirlas a mano, están en [`EVIDENCIAS.md`](https://github.com/MLucentiniProgramacion2/DOCUMENTACION/blob/main/EVIDENCIAS.md):
 
 | Evidencia (§11) | Test automatizado | Comprobación manual |
 | --- | --- | --- |
@@ -214,7 +237,7 @@ Las que corresponden a turnos, con el test que la prueba y la comprobación manu
 | Consulta y cancelación de una reserva propia, sin acceso cruzado entre usuarios comunes | `ReservationStage3FlowsIT.otroUsuarioNoVeNiCancelaElProcesoAunqueLaCatedraDevuelvaLaReserva`, `CancelReservationControllerIT`, `MyReservationsControllerIT`, `ReservationProcessStatusControllerIT` | `14-arranque-1.log` (CU-08, CU-09, `404` cruzados y la cancelación de la 5857) |
 | Procesamiento idempotente de un mensaje duplicado | `ReservationEventListenerIT`, `ReservationStage3FlowsIT.unAppointmentConfirmedDespuesDeExpiredNoLoReabreYUnDuplicadoNoRepiteEfectos` | `14-arranque-3.log` (los eventos tardíos contra la cátedra real); el duplicado no se puede forzar en la cátedra |
 | Separación efectiva de datos entre los dos servicios | `HexagonalArchitectureTest`; la base propia (`docker-compose.yml`) | [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md#3-la-propiedad-qué-es-de-quién) |
-| Rechazo de accesos no autenticados o no autorizados | La matriz de autorización de cada `*ControllerIT` (sin token `401`, token de servicio `403`, usuario en `/api/admin/**` `403`), `ServiceTokenRejectionIT` | `10-token-servicio-en-turnos.log` |
+| Rechazo de accesos no autenticados o no autorizados | La matriz de autorización de cada `*ControllerIT` (sin token `401`, token de servicio `403`, usuario en `/api/admin/**` `403`), `ServiceTokenRejectionIT` (también que los `401` y `403` van sin cuerpo) | `10-token-servicio-en-turnos.log` |
 | Pruebas automatizadas de los comportamientos principales | `./mvnw clean verify` (sección siguiente) | — |
 
 ## Tests
