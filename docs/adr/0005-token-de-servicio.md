@@ -1,7 +1,8 @@
 # ADR 0005: Token técnico de servicio hacia el catálogo y rechazo de ROLE_SERVICE en turnos
 
 - **Estado:** aceptada
-- **Fecha:** 2026-11-11
+- **Fecha:** 2026-11-11; razón del máximo de 5 minutos cambiada el 2026-12-09 (#21, ver
+  [Cambio del 2026-12-09](#cambio-del-2026-12-09-el-máximo-de-5-minutos-es-propio-de-turnos))
 - **Relacionada con:** [DPT-16](../use-cases/README.md#decisiones-del-proyecto),
   [ADR 0003 (emisión del JWT)](0003-emision-jwt-y-usuarios.md) y el ADR 0007 del catálogo
   (`../catalogo-service/docs/adr/0007-autorizacion-token-de-servicio.md`)
@@ -103,3 +104,24 @@ tokens que emite turnos siempre traen `exp`.
     que actualizar los dos.
 - **Seguridad:** el token de servicio nunca se loguea ni llega a la app. El aspecto de `dev` ya no
   imprime valores (#10).
+
+## Cambio del 2026-12-09: el máximo de 5 minutos es propio de turnos
+
+Issue [#21](https://github.com/MLucentiniProgramacion2/turnos-service/issues/21). Desde el
+[#40 del catálogo](https://github.com/MLucentiniProgramacion2/catalogo-service/issues/40) (2026-12-05), el catálogo
+acepta tokens de servicio con `exp − iat` de hasta **24 horas** (cambio del 2026-12-05 de su ADR 0007). La regla de
+la sección "Contexto" ("hasta 5 minutos") y el motivo de "Más de 5 minutos no arranca" ("el catálogo respondería
+`403`") dejaron de ser ciertos.
+
+- **Qué no cambia:** turnos sigue emitiendo tokens de 5 minutos por defecto, la vida sigue validada al arrancar entre
+  30 s y 5 minutos (`@DurationMin` y `@DurationMax`), y con más de 5 minutos turnos no arranca. Lo que emite turnos
+  siempre entra en el límite del catálogo.
+- **Qué cambia es la razón:** los 5 minutos son ahora un **máximo propio de turnos**, no una regla del catálogo. Un
+  token de servicio copiado (de una captura del tráfico, que va por HTTP) sirve menos tiempo, y turnos firma uno nuevo en
+  cada pedido, así que una vida más larga no le aporta nada. Fallar al arrancar con una vida mayor sigue mostrando
+  enseguida una configuración que contradice esta decisión.
+- **El test** (`ServiceTokenIssuerTest`) copia las reglas del catálogo con el límite de 24 horas: comprueba que un
+  token con la vida máxima de turnos las cumple y que uno de más de 24 horas no. Ya no afirma que el catálogo rechaza
+  más de 5 minutos.
+- **El log** de un `401` o `403` del catálogo ya no sugiere revisar la vida del token, que no puede causarlo: sugiere
+  la clave compartida (`JWT_BASE64_SECRET`) y los relojes (un `iat` más de 60 s en el futuro, o el token vencido).

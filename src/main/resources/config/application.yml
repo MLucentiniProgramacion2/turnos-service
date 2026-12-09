@@ -237,8 +237,8 @@ reservation:
   reconciliation:
     interval: ${RESERVATION_RECONCILIATION_INTERVAL:60s}
 
-# Token técnico de servicio hacia el catálogo (DPT-16, ADR 0005). Como máximo 5 min, o el catálogo
-# responde 403 a cada pedido: con más, la aplicación no arranca.
+# Token técnico de servicio hacia el catálogo (DPT-16, ADR 0005). Como máximo 5 min: es un máximo
+# propio de turnos (el catálogo acepta hasta 24 h) y con más la aplicación no arranca.
 security:
   service-token:
     lifetime: ${SERVICE_TOKEN_LIFETIME:5m}

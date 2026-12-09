@@ -59,17 +59,9 @@ server:
 # ===================================================================
 
 jhipster:
-  # CORS is only enabled by default with the "dev" profile
-  cors:
-    # Allow Ionic for JHipster by default (* no longer allowed in Spring Boot 2.4+)
-    allowed-origins: 'http://localhost:8100,https://localhost:8100'
-    # Enable CORS when running in GitHub Codespaces
-    allowed-origin-patterns: 'https://*.githubpreview.dev'
-    allowed-methods: '*'
-    allowed-headers: '*'
-    exposed-headers: 'Authorization,Link,X-Total-Count,X-${jhipster.clientApp.name}-alert,X-${jhipster.clientApp.name}-error,X-${jhipster.clientApp.name}-params'
-    allow-credentials: true
-    max-age: 1800
+  # CORS: ningún origen permitido, en ningún perfil. El único cliente es la app Android, que no es un
+  # navegador y no usa CORS. Sin orígenes, WebConfigurer no registra ninguna configuración y ningún
+  # preflight recibe Access-Control-Allow-Origin (CorsPorPerfilTest y CorsSinOrigenesIT).
   security:
     authentication:
       jwt:

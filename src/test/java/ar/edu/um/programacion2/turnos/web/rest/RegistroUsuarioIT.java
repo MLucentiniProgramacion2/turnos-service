@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +54,9 @@ class RegistroUsuarioIT {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Test
     @Transactional
     void registroValidoQuedaActivoConSoloRoleUserAunqueElPedidoMandeOtraCosa() throws Exception {
@@ -75,6 +79,24 @@ class RegistroUsuarioIT {
         assertThat(creado.getId()).isNotEqualTo(999_999L);
         assertThat(creado.getCreatedBy()).isNotEqualTo("otro");
         assertThat(creado.getCreatedDate()).isAfter(Instant.parse("2000-01-01T00:00:00Z"));
+    }
+
+    /**
+     * La contraseña se guarda con BCrypt (enunciado §9), nunca en texto: lo guardado no es la contraseña, tiene el prefijo
+     * de BCrypt ({@code $2}) y la contraseña la verifica.
+     */
+    @Test
+    @Transactional
+    void elRegistroGuardaLaContrasenaConBCryptYNoEnTexto() throws Exception {
+        ManagedUserVM pedido = usuarioValido();
+
+        mockMvc
+            .perform(post("/api/register").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(pedido)))
+            .andExpect(status().isCreated());
+
+        String guardada = userRepository.findOneByLogin(LOGIN).orElseThrow().getPassword();
+        assertThat(guardada).isNotEqualTo(pedido.getPassword()).doesNotContain(pedido.getPassword()).startsWith("$2");
+        assertThat(passwordEncoder.matches(pedido.getPassword(), guardada)).isTrue();
     }
 
     /**

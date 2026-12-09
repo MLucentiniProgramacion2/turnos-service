@@ -95,9 +95,9 @@ sus turnos para una fecha o una semana.
 - **DPT-18 (errores):** los nombres de los `code` propios se fijan en el contrato REST con KMP.
 - **DPT-25 (estado de cada día):** cada día de la respuesta informa por qué tiene o no tiene turnos
   (`NO_SCHEDULE`, `DAY_OVER`, `FULLY_BOOKED` o `AVAILABLE`, evaluados en ese orden), para que la
-  app distinga "no atiende" de "está todo ocupado" y de "ya pasaron los turnos de hoy". Pedido del
-  profesor. Los slots siguen siendo solo los libres: el estado dice el motivo, no muestra los
-  ocupados. No cambia cuándo se llama a la cátedra ni los errores.
+  app distinga "no atiende" de "está todo ocupado" y de "ya pasaron los turnos de hoy". Los slots
+  siguen siendo solo los libres: el estado dice el motivo, no muestra los ocupados. No cambia
+  cuándo se llama a la cátedra ni los errores.
 
 ## Notas
 

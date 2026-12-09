@@ -28,7 +28,7 @@ Decisiones ya tomadas que se apoyan en esta:
   `aud=catalogo-service`, `iss=turnos-service`), distinto del JWT de usuario.
 - **DPT-21:** el dueño de procesos y reservas es el `id` interno del usuario, no el login.
 
-El profesor aprobó JHipster solo para la base (usuarios, seguridad, JWT y configuración). Hay que
+JHipster se usa solo para la base (usuarios, seguridad, JWT y configuración). Hay que
 elegir cómo se genera turnos y qué se cambia de lo que JHipster trae por defecto.
 
 ## Decisión
